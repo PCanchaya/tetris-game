@@ -1,0 +1,263 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tetris for iPhone</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #1a1a1a;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+        canvas {
+            border: 2px solid #fff;
+            max-width: 100%;
+            max-height: 80vh;
+            touch-action: none;
+        }
+        #controls {
+            position: fixed;
+            bottom: 10px;
+            display: flex;
+            justify-content: space-around;
+            width: 100%;
+            max-width: 360px;
+        }
+        button {
+            padding: 15px;
+            font-size: 18px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        button:active {
+            background-color: #45a049;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="tetris" width="300" height="600"></canvas>
+    <div id="controls">
+        <button ontouchstart="moveLeft()">←</button>
+        <button ontouchstart="moveRight()">→</button>
+        <button ontouchstart="rotate()">↻</button>
+        <button ontouchstart="drop()">↓</button>
+    </div>
+    <script>
+        const canvas = document.getElementById('tetris');
+        const ctx = canvas.getContext('2d');
+        const gridSize = 30;
+        const cols = canvas.width / gridSize;
+        const rows = canvas.height / gridSize;
+        let board = Array(rows).fill().map(() => Array(cols).fill(0));
+        let score = 0;
+        let gameOver = false;
+
+        const shapes = [
+            [[1, 1, 1, 1]], // I
+            [[1, 1], [1, 1]], // O
+            [[1, 1, 1], [0, 1, 0]], // T
+            [[1, 1, 1], [1, 0, 0]], // L
+            [[1, 1, 1], [0, 0, 1]], // J
+            [[1, 1, 0], [0, 1, 1]], // S
+            [[0, 1, 1], [1, 1, 0]] // Z
+        ];
+        const colors = ['#00f0f0', '#f0f000', '#a000f0', '#f0a000', '#0000f0', '#00f000', '#f00000'];
+
+        let currentPiece = null;
+        let pieceX = 0;
+        let pieceY = 0;
+
+        function newPiece() {
+            const index = Math.floor(Math.random() * shapes.length);
+            currentPiece = shapes[index];
+            pieceX = Math.floor((cols - currentPiece[0].length) / 2);
+            pieceY = 0;
+            if (collides()) {
+                gameOver = true;
+                alert('Game Over! Score: ' + score);
+            }
+        }
+
+        function collides() {
+            for (let y = 0; y < currentPiece.length; y++) {
+                for (let x = 0; x < currentPiece[y].length; x++) {
+                    if (currentPiece[y][x]) {
+                        let boardX = pieceX + x;
+                        let boardY = pieceY + y;
+                        if (boardX < 0 || boardX >= cols || boardY >= rows || (boardY >= 0 && board[boardY][boardX])) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        function merge() {
+            for (let y = 0; y < currentPiece.length; y++) {
+                for (let x = 0; x < currentPiece[y].length; x++) {
+                    if (currentPiece[y][x]) {
+                        board[pieceY + y][pieceX + x] = shapes.indexOf(currentPiece) + 1;
+                    }
+                }
+            }
+        }
+
+        function clearLines() {
+            for (let y = rows - 1; y >= 0; y--) {
+                if (board[y].every(cell => cell > 0)) {
+                    board.splice(y, 1);
+                    board.unshift(Array(cols).fill(0));
+                    score += 100;
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    if (board[y][x]) {
+                        ctx.fillStyle = colors[board[y][x] - 1];
+                        ctx.fillRect(x * gridSize, y * gridSize, gridSize - 1, gridSize - 1);
+                    }
+                }
+            }
+
+            if (currentPiece) {
+                ctx.fillStyle = colors[shapes.indexOf(currentPiece)];
+                for (let y = 0; y < currentPiece.length; y++) {
+                    for (let x = 0; x < currentPiece[y].length; x++) {
+                        if (currentPiece[y][x]) {
+                            ctx.fillRect((pieceX + x) * gridSize, (pieceY + y) * gridSize, gridSize - 1, gridSize - 1);
+                        }
+                    }
+                }
+            }
+
+            ctx.fillStyle = '#fff';
+            ctx.font = '20px Arial';
+            ctx.fillText('Score: ' + score, 10, 20);
+        }
+
+        function moveDown() {
+            pieceY++;
+            if (collides()) {
+                pieceY--;
+                merge();
+                clearLines();
+                newPiece();
+            }
+        }
+
+        function moveLeft() {
+            pieceX--;
+            if (collides()) pieceX++;
+        }
+
+        function moveRight() {
+            pieceX++;
+            if (collides()) pieceX--;
+        }
+
+        function rotate() {
+            const rotated = Array(currentPiece[0].length).fill().map(() => Array(currentPiece.length).fill(0));
+            for (let y = 0; y < currentPiece.length; y++) {
+                for (let x = 0; x < currentPiece[y].length; x++) {
+                    rotated[x][currentPiece.length - 1 - y] = currentPiece[y][x];
+                }
+            }
+            const temp = currentPiece;
+            currentPiece = rotated;
+            if (collides()) currentPiece = temp;
+        }
+
+        function drop() {
+            while (!collides()) pieceY++;
+            pieceY--;
+            merge();
+            clearLines();
+            newPiece();
+        }
+
+        function update() {
+            if (!gameOver) {
+                moveDown();
+                draw();
+            }
+        }
+
+        newPiece();
+        setInterval(update, 1000);
+
+        document.addEventListener('keydown', (e) => {
+            if (gameOver) return;
+            if (e.key === 'ArrowLeft') moveLeft();
+            if (e.key === 'ArrowRight') moveRight();
+            if (e.key === 'ArrowUp') rotate();
+            if (e.key === 'ArrowDown') drop();
+        });
+
+        // Touch controls
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touchX = e.touches[0].clientX - canvas.offsetLeft;
+            if (touchX < canvas.width / 3) moveLeft();
+            else if (touchX > canvas.width * 2 / 3) moveRight();
+            else rotate();
+        });
+    </script>
+</body>
+</html>
